@@ -123,8 +123,8 @@ export interface SessionDescriptionPayload {
 
 export interface IceCandidatePayload {
   candidate: string;
-  sdpMid: string | null;
-  sdpMLineIndex: number | null;
+  sdpMid?: string | null;
+  sdpMLineIndex?: number | null;
   usernameFragment?: string | null;
 }
 

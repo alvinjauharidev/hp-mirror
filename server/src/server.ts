@@ -56,6 +56,15 @@ export function createSignalingServer(config: ServerConfig): SignalingServer {
   const validId = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{32}$/.test(v);
   const validToken = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{40,}$/.test(v);
   const object = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+  const validCandidateLine = (line: string): boolean => {
+    if (line === "") return true; // WebRTC end-of-candidates representation.
+    if (Buffer.byteLength(line, "utf8") > 16_384) return false;
+    const fields = line.trim().split(/\s+/);
+    return fields.length >= 8 && fields[0]?.startsWith("candidate:") === true &&
+      /^\d+$/.test(fields[1] ?? "") && /^(udp|tcp)$/i.test(fields[2] ?? "") &&
+      /^\d+$/.test(fields[3] ?? "") && /^\d+$/.test(fields[5] ?? "") &&
+      fields[6] === "typ" && /^(host|srflx|prflx|relay)$/i.test(fields[7] ?? "");
+  };
   const hitLimit = (key: string, now: number): boolean => {
     const prior = attempts.get(key);
     if (prior && now - prior.at < windowMs && prior.count >= limit) return true;
@@ -75,12 +84,17 @@ export function createSignalingServer(config: ServerConfig): SignalingServer {
     const auth = getAuthorized(socket, payload?.sessionId, payload?.authorizationToken);
     if (!auth || !["APPROVED", "NEGOTIATING", "CONNECTED"].includes(auth.s.state)) return error(socket, "unauthorized", "Not authorized for this session");
     const description = payload.description;
-    if ((event === "signaling:offer" || event === "signaling:answer") && (!object(description) || description.type !== event.slice("signaling:".length) || typeof description.sdp !== "string" || description.sdp.length === 0 || description.sdp.length > 256_000)) return error(socket, "invalid_payload", "Invalid session description");
+    // The Android sender is the sole offerer; the browser receiver is the sole answerer.
+    if (event === "signaling:offer" && auth.role !== "sender") return error(socket, "invalid_state", "Only the sender may offer");
+    if (event === "signaling:answer" && auth.role !== "receiver") return error(socket, "invalid_state", "Only the receiver may answer");
+    if ((event === "signaling:offer" || event === "signaling:answer") && (!object(description) || description.type !== event.slice("signaling:".length) || typeof description.sdp !== "string" || description.sdp.length === 0 || Buffer.byteLength(description.sdp, "utf8") > 48 * 1024)) return error(socket, "invalid_payload", "Invalid session description");
     const candidate = payload.candidate;
-    if (event === "signaling:ice" && (!object(candidate) || typeof candidate.candidate !== "string" || candidate.candidate.length > 16_384 || (candidate.sdpMid !== null && typeof candidate.sdpMid !== "string") || (candidate.sdpMLineIndex !== null && !Number.isInteger(candidate.sdpMLineIndex)))) return error(socket, "invalid_payload", "Invalid ICE candidate");
-    if (event === "signaling:answer" && auth.s.state !== "NEGOTIATING") return error(socket, "invalid_state", "Answer is not expected");
-    if (event === "signaling:offer" && !["APPROVED", "NEGOTIATING"].includes(auth.s.state)) return error(socket, "invalid_state", "Offer is not expected");
-    auth.s.state = event === "signaling:offer" || event === "signaling:answer" ? "NEGOTIATING" : auth.s.state;
+    if (event === "signaling:ice" && (!object(candidate) || typeof candidate.candidate !== "string" || !validCandidateLine(candidate.candidate) || (candidate.sdpMid !== undefined && candidate.sdpMid !== null && (typeof candidate.sdpMid !== "string" || candidate.sdpMid.length === 0 || candidate.sdpMid.length > 256)) || (candidate.sdpMLineIndex !== undefined && candidate.sdpMLineIndex !== null && (!Number.isInteger(candidate.sdpMLineIndex) || (candidate.sdpMLineIndex as number) < 0 || (candidate.sdpMLineIndex as number) > 255)) || (candidate.usernameFragment !== undefined && candidate.usernameFragment !== null && (typeof candidate.usernameFragment !== "string" || candidate.usernameFragment.length === 0 || candidate.usernameFragment.length > 256)))) return error(socket, "invalid_payload", "Invalid ICE candidate");
+    if (event === "signaling:offer" && (auth.s.state !== "APPROVED" || auth.s.offerStarted)) return error(socket, "invalid_state", "Only one initial offer is allowed");
+    if (event === "signaling:answer" && (!auth.s.offerStarted || auth.s.answerSent || auth.s.state !== "NEGOTIATING")) return error(socket, "invalid_state", "Answer is not expected");
+    if (event === "signaling:ice" && (!auth.s.offerStarted || !["NEGOTIATING", "CONNECTED"].includes(auth.s.state))) return error(socket, "invalid_state", "ICE is not expected before the offer");
+    if (event === "signaling:offer") { auth.s.offerStarted = true; auth.s.state = "NEGOTIATING"; }
+    if (event === "signaling:answer") auth.s.answerSent = true;
     const target = auth.role === "receiver" ? auth.s.senderSocketId : auth.s.receiverSocketId;
     if (target) socketServer.to(target).emit(event, payload);
   };
@@ -98,6 +112,7 @@ export function createSignalingServer(config: ServerConfig): SignalingServer {
       if (!object(payload) || !validId(payload.sessionId) || !validToken(payload.authorizationToken) || typeof payload.approved !== "boolean") return error(socket, "invalid_payload", "Invalid approval payload");
       const auth = getAuthorized(socket, payload.sessionId, payload.authorizationToken); const s = auth?.s;
       if (!s || auth.role !== "receiver" || s.senderSocketId === undefined) return error(socket, "unauthorized", "Only the session receiver may approve");
+      if (payload.senderId !== s.senderSocketId) return error(socket, "unauthorized", "senderId does not match pending sender");
       if (s.state !== "PAIRING_REQUESTED") return error(socket, "invalid_state", "No pairing request is pending");
       if (payload.approved !== true) { socketServer.to(s.senderSocketId!).emit("pairing:rejected", { sessionId: s.id, reason: "receiver_rejected" }); sessions.remove(s.id); return; }
       s.senderToken = randomBytes(32).toString("base64url"); s.state = "APPROVED"; socketServer.to(s.senderSocketId).emit("pairing:approved", { sessionId: s.id, authorizationToken: s.senderToken });

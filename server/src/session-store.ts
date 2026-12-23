@@ -6,6 +6,8 @@ export interface SessionRecord {
   receiverSocketId?: string; senderSocketId?: string; receiverToken: string; senderToken?: string;
   timer: NodeJS.Timeout;
   revoked: boolean;
+  offerStarted: boolean;
+  answerSent: boolean;
 }
 
 export interface SessionStoreOptions { ttlMs?: number; now?: () => number; onExpire?: (session: SessionRecord) => void; }
@@ -18,7 +20,7 @@ export class SessionStore {
   create(): { session: SessionRecord; code: string } {
     let code: string; do { code = randomInt(0, 1_000_000).toString().padStart(6, "0"); } while (this.byCode.has(this.hash(code)));
     const id = randomBytes(16).toString("hex"), createdAt = this.now(), expiresAt = createdAt + this.ttlMs;
-    const session = { id, codeHash: this.hash(code), state: "WAITING" as const, createdAt, expiresAt, receiverToken: randomBytes(32).toString("base64url"), timer: undefined as unknown as NodeJS.Timeout, revoked: false };
+    const session = { id, codeHash: this.hash(code), state: "WAITING" as const, createdAt, expiresAt, receiverToken: randomBytes(32).toString("base64url"), timer: undefined as unknown as NodeJS.Timeout, revoked: false, offerStarted: false, answerSent: false };
     session.timer = setTimeout(() => this.expire(id), Math.max(1, this.ttlMs)); session.timer.unref?.();
     this.sessions.set(id, session); this.byCode.set(session.codeHash, id); return { session, code };
   }

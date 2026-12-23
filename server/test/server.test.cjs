@@ -117,3 +117,33 @@ test("disconnect cleanup revokes tokens and expiry emits expiration", async () =
   const receiver = await connect(`http://127.0.0.1:${short.httpServer.address().port}`); receiver.emit("session:create"); const created = await once(receiver, "session:created");
   assert.equal((await once(receiver, "session:expired")).sessionId, created.sessionId);
 });
+
+test("M2 signaling accepts sender offer, receiver answer, and trickled ICE both directions", async () => {
+  const { baseUrl } = await startServer(); const pair = await sessionPair(baseUrl);
+  pair.receiver.emit("pairing:approve", { sessionId: pair.created.sessionId, senderId: pair.request.senderId, approved: true, authorizationToken: pair.created.authorizationToken });
+  const approved = await once(pair.sender, "pairing:approved");
+  const auth = { sessionId: pair.created.sessionId, authorizationToken: approved.authorizationToken };
+  const receiverAuth = { sessionId: pair.created.sessionId, authorizationToken: pair.created.authorizationToken };
+  const offerRelay = once(pair.receiver, "signaling:offer");
+  pair.sender.emit("signaling:offer", { ...auth, description: { type: "offer", sdp: "v=0\r\n" } }); await offerRelay;
+  const candidate = { candidate: "candidate:1 1 UDP 2122260223 192.0.2.1 54400 typ host", sdpMid: "0", sdpMLineIndex: 0, usernameFragment: "ufrag1" };
+  const senderIce = once(pair.receiver, "signaling:ice"); pair.sender.emit("signaling:ice", { ...auth, candidate }); assert.deepEqual((await senderIce).candidate, candidate);
+  const answerRelay = once(pair.sender, "signaling:answer"); pair.receiver.emit("signaling:answer", { ...receiverAuth, description: { type: "answer", sdp: "v=0\r\n" } }); await answerRelay;
+  const receiverIce = once(pair.sender, "signaling:ice"); pair.receiver.emit("signaling:ice", { ...receiverAuth, candidate: { candidate: "", sdpMid: null, sdpMLineIndex: null, usernameFragment: null } });
+  assert.deepEqual((await receiverIce).candidate, { candidate: "", sdpMid: null, sdpMLineIndex: null, usernameFragment: null });
+});
+
+test("M2 signaling rejects wrong roles, ordering, repeated answer, and malformed ICE", async () => {
+  const { baseUrl } = await startServer(); const pair = await sessionPair(baseUrl);
+  pair.receiver.emit("pairing:approve", { sessionId: pair.created.sessionId, senderId: pair.request.senderId, approved: true, authorizationToken: pair.created.authorizationToken });
+  const approved = await once(pair.sender, "pairing:approved"); const auth = { sessionId: pair.created.sessionId, authorizationToken: approved.authorizationToken };
+  const receiverAuth = { sessionId: pair.created.sessionId, authorizationToken: pair.created.authorizationToken };
+  pair.receiver.emit("signaling:offer", { ...receiverAuth, description: { type: "offer", sdp: "v=0" } }); assert.equal((await once(pair.receiver, "session:error")).code, "invalid_state");
+  pair.sender.emit("signaling:answer", { ...auth, description: { type: "answer", sdp: "v=0" } }); assert.equal((await once(pair.sender, "session:error")).code, "invalid_state");
+  pair.sender.emit("signaling:ice", { ...auth, candidate: { candidate: "garbage", sdpMid: null, sdpMLineIndex: null } }); assert.equal((await once(pair.sender, "session:error")).code, "invalid_payload");
+  pair.sender.emit("signaling:ice", { ...auth, candidate: { candidate: "candidate:1 1 UDP 1 192.0.2.1 5000 typ host" } }); assert.equal((await once(pair.sender, "session:error")).code, "invalid_state");
+  pair.sender.emit("signaling:offer", { ...auth, description: { type: "offer", sdp: "v=0" } }); await once(pair.receiver, "signaling:offer");
+  pair.sender.emit("signaling:offer", { ...auth, description: { type: "offer", sdp: "v=0" } }); assert.equal((await once(pair.sender, "session:error")).code, "invalid_state");
+  pair.receiver.emit("signaling:answer", { ...receiverAuth, description: { type: "answer", sdp: "v=0" } }); await once(pair.sender, "signaling:answer");
+  pair.receiver.emit("signaling:answer", { ...receiverAuth, description: { type: "answer", sdp: "v=0" } }); assert.equal((await once(pair.receiver, "session:error")).code, "invalid_state");
+});
