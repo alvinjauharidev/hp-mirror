@@ -1,6 +1,6 @@
-# hp-mirror (ScreenBridge)
+# ScreenBridge
 
-**hp-mirror** is a local-first Android screen mirroring application that streams your Android display directly to a desktop web browser over peer-to-peer **WebRTC**—without root, without permanent screen recording, and without media relay through a backend server.
+**ScreenBridge** is a local-first Android screen mirroring application that streams your Android display directly to a desktop web browser over peer-to-peer **WebRTC**—without root, without permanent screen recording, and without media relay through a backend server.
 
 ## Architecture
 
@@ -38,8 +38,8 @@ Signaling Server (Node.js) ◄────► Web Receiver (React + Vite + TypeS
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/alvinjauharidev/hp-mirror.git
-cd hp-mirror
+git clone https://github.com/alvinjauharidev/screenbridge.git
+cd screenbridge
 ```
 
 ### 2. Install & build `shared`
