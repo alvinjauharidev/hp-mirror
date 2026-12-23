@@ -1,6 +1,6 @@
 /**
  * Initial, transport-neutral signaling contract for ScreenBridge.
- * The server does not implement these events as part of M0.
+ * Shared wire contract for the signaling server and its clients.
  */
 
 export const signalingEventNames = [
@@ -17,7 +17,8 @@ export const signalingEventNames = [
   "session:disconnect",
   "session:expired",
   "session:disconnected",
-  "connection:failed"
+  "connection:failed",
+  "session:error"
 ] as const;
 
 export type SignalingEventName = (typeof signalingEventNames)[number];
@@ -43,6 +44,7 @@ export interface SessionCreated {
   state: "WAITING";
   /** ISO-8601 UTC timestamp. */
   expiresAt: string;
+  authorizationToken: string;
 }
 
 export interface PairingJoinRequest {
@@ -58,6 +60,7 @@ export interface PairingApproval {
   sessionId: string;
   senderId: string;
   approved: boolean;
+  authorizationToken: string;
 }
 
 export interface PairingApproved {
@@ -111,6 +114,8 @@ export interface SessionError {
   message: string;
 }
 
+export interface SessionErrorEvent extends SessionError {}
+
 export interface SessionDescriptionPayload {
   type: "offer" | "answer";
   sdp: string;
@@ -144,6 +149,7 @@ export interface SignalingPayloads {
   "session:expired": SessionExpired;
   "session:disconnected": SessionDisconnected;
   "connection:failed": ConnectionFailed;
+  "session:error": SessionErrorEvent;
 }
 
 export type SignalingMessage = {

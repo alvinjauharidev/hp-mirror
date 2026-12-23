@@ -1,15 +1,21 @@
 import { createServer as createHttpServer, type Server as HttpServer } from "node:http";
 import { Server as SocketServer } from "socket.io";
+import { randomBytes } from "node:crypto";
+import { SessionStore, type SessionRecord } from "./session-store.js";
 
 export interface ServerConfig {
   corsOrigin: string;
   serviceName: string;
   version: string;
+  sessionTtlMs?: number;
+  pairingRateLimit?: number;
+  pairingWindowMs?: number;
 }
 
 export interface SignalingServer {
   httpServer: HttpServer;
   socketServer: SocketServer;
+  sessions: SessionStore;
 }
 
 export function createSignalingServer(config: ServerConfig): SignalingServer {
@@ -28,7 +34,13 @@ export function createSignalingServer(config: ServerConfig): SignalingServer {
     }));
   });
 
-  const socketServer = new SocketServer(httpServer, {
+  let socketServer: SocketServer;
+  const storeOptions = { onExpire: (s: SessionRecord) => {
+    if (s.receiverSocketId) socketServer.to(s.receiverSocketId).emit("session:expired", { sessionId: s.id, expiredAt: new Date(s.expiresAt).toISOString() });
+    if (s.senderSocketId) socketServer.to(s.senderSocketId).emit("session:expired", { sessionId: s.id, expiredAt: new Date(s.expiresAt).toISOString() });
+  }};
+  const sessions = config.sessionTtlMs === undefined ? new SessionStore(storeOptions) : new SessionStore({ ...storeOptions, ttlMs: config.sessionTtlMs });
+  socketServer = new SocketServer(httpServer, {
     cors: { origin: config.corsOrigin },
     maxHttpBufferSize: 64 * 1024,
     // Polling remains enabled for broad local development compatibility; WebRTC
@@ -36,7 +48,63 @@ export function createSignalingServer(config: ServerConfig): SignalingServer {
     transports: ["websocket", "polling"]
   });
 
-  // M0 deliberately registers no application signaling handlers. Socket.IO
-  // establishes transports only; M1 owns the session/pairing state machine.
-  return { httpServer, socketServer };
+  const attempts = new Map<string, { count: number; at: number }>();
+  const windowMs = config.pairingWindowMs ?? 60_000;
+  const limit = config.pairingRateLimit ?? 5;
+  const error = (socket: any, code: string, message: string) => socket.emit("session:error", { code, message });
+  const validCode = (v: unknown): v is string => typeof v === "string" && /^\d{6}$/.test(v);
+  const validId = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{32}$/.test(v);
+  const validToken = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{40,}$/.test(v);
+  const object = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+  const hitLimit = (key: string, now: number): boolean => {
+    const prior = attempts.get(key);
+    if (prior && now - prior.at < windowMs && prior.count >= limit) return true;
+    attempts.set(key, { count: prior && now - prior.at < windowMs ? prior.count + 1 : 1, at: now });
+    return false;
+  };
+  const getAuthorized = (socket: any, sessionId: unknown, token: unknown): { s: SessionRecord; role: "receiver" | "sender" } | undefined => {
+    if (!validId(sessionId) || !validToken(token)) return undefined;
+    const s = sessions.get(sessionId); if (!s) return undefined;
+    if (s.revoked || s.expiresAt <= Date.now()) return undefined;
+    if (s.receiverSocketId === socket.id && token === s.receiverToken) return { s, role: "receiver" };
+    if (s.senderSocketId === socket.id && token === s.senderToken) return { s, role: "sender" };
+    return undefined;
+  };
+  const relay = (socket: any, event: string, payload: unknown) => {
+    if (!object(payload)) return error(socket, "invalid_payload", "Payload must be an object");
+    const auth = getAuthorized(socket, payload?.sessionId, payload?.authorizationToken);
+    if (!auth || !["APPROVED", "NEGOTIATING", "CONNECTED"].includes(auth.s.state)) return error(socket, "unauthorized", "Not authorized for this session");
+    const description = payload.description;
+    if ((event === "signaling:offer" || event === "signaling:answer") && (!object(description) || description.type !== event.slice("signaling:".length) || typeof description.sdp !== "string" || description.sdp.length === 0 || description.sdp.length > 256_000)) return error(socket, "invalid_payload", "Invalid session description");
+    const candidate = payload.candidate;
+    if (event === "signaling:ice" && (!object(candidate) || typeof candidate.candidate !== "string" || candidate.candidate.length > 16_384 || (candidate.sdpMid !== null && typeof candidate.sdpMid !== "string") || (candidate.sdpMLineIndex !== null && !Number.isInteger(candidate.sdpMLineIndex)))) return error(socket, "invalid_payload", "Invalid ICE candidate");
+    if (event === "signaling:answer" && auth.s.state !== "NEGOTIATING") return error(socket, "invalid_state", "Answer is not expected");
+    if (event === "signaling:offer" && !["APPROVED", "NEGOTIATING"].includes(auth.s.state)) return error(socket, "invalid_state", "Offer is not expected");
+    auth.s.state = event === "signaling:offer" || event === "signaling:answer" ? "NEGOTIATING" : auth.s.state;
+    const target = auth.role === "receiver" ? auth.s.senderSocketId : auth.s.receiverSocketId;
+    if (target) socketServer.to(target).emit(event, payload);
+  };
+  socketServer.on("connection", (socket) => {
+    socket.on("session:create", (payload: unknown) => { if (payload !== undefined && payload !== null) return error(socket, "invalid_payload", "Create payload must be empty"); const { session, code } = sessions.create(); session.receiverSocketId = socket.id; socket.emit("session:created", { sessionId: session.id, pairingCode: code, state: session.state, expiresAt: new Date(session.expiresAt).toISOString(), authorizationToken: session.receiverToken }); });
+    socket.on("pairing:join", (payload: unknown) => {
+      if (!object(payload) || !validCode(payload.pairingCode)) return error(socket, "invalid_payload", "pairingCode must be six digits");
+      const ipKey = `ip:${socket.handshake.address}`; const socketKey = `socket:${socket.id}`; const codeKey = `code:${payload.pairingCode}`; const now = Date.now();
+      if ([ipKey, socketKey, codeKey].some((key) => hitLimit(key, now))) return error(socket, "rate_limited", "Too many pairing attempts");
+      const s = sessions.findByCode(payload.pairingCode); if (!s || s.expiresAt <= now) return error(socket, s ? "expired" : "not_found", "Session unavailable");
+      if (s.senderSocketId || s.state !== "WAITING") return error(socket, "already_paired", "Session already has a sender");
+      s.senderSocketId = socket.id; s.state = "PAIRING_REQUESTED"; socket.data.pendingSessionId = s.id; socketServer.to(s.receiverSocketId!).emit("pairing:requested", { sessionId: s.id, senderId: socket.id });
+    });
+    socket.on("pairing:approve", (payload: unknown) => {
+      if (!object(payload) || !validId(payload.sessionId) || !validToken(payload.authorizationToken) || typeof payload.approved !== "boolean") return error(socket, "invalid_payload", "Invalid approval payload");
+      const auth = getAuthorized(socket, payload.sessionId, payload.authorizationToken); const s = auth?.s;
+      if (!s || auth.role !== "receiver" || s.senderSocketId === undefined) return error(socket, "unauthorized", "Only the session receiver may approve");
+      if (s.state !== "PAIRING_REQUESTED") return error(socket, "invalid_state", "No pairing request is pending");
+      if (payload.approved !== true) { socketServer.to(s.senderSocketId!).emit("pairing:rejected", { sessionId: s.id, reason: "receiver_rejected" }); sessions.remove(s.id); return; }
+      s.senderToken = randomBytes(32).toString("base64url"); s.state = "APPROVED"; socketServer.to(s.senderSocketId).emit("pairing:approved", { sessionId: s.id, authorizationToken: s.senderToken });
+    });
+    for (const event of ["signaling:offer", "signaling:answer", "signaling:ice"]) socket.on(event, (p: any) => relay(socket, event, p));
+    socket.on("session:disconnect", (p: unknown) => { if (!object(p)) return error(socket, "invalid_payload", "Invalid disconnect payload"); const auth = getAuthorized(socket, p.sessionId, p.authorizationToken); if (!auth) return error(socket, "unauthorized", "Not authorized"); const s = sessions.remove(auth.s.id); if (!s) return; const other = auth.role === "receiver" ? s.senderSocketId : s.receiverSocketId; if (other) socketServer.to(other).emit("session:disconnected", { sessionId: s.id, reason: auth.role === "receiver" ? "receiver_closed" : "sender_closed" }); });
+    socket.on("disconnect", () => { for (const s of [...sessions.sessions.values()]) { if (s.receiverSocketId !== socket.id && s.senderSocketId !== socket.id) continue; const other = s.receiverSocketId === socket.id ? s.senderSocketId : s.receiverSocketId; sessions.remove(s.id); if (other) socketServer.to(other).emit("session:disconnected", { sessionId: s.id, reason: s.receiverSocketId === socket.id ? "receiver_closed" : "sender_closed" }); } });
+  });
+  return { httpServer, socketServer, sessions };
 }
