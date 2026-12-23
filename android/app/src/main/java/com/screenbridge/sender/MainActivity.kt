@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.ContextCompat.startForegroundService
 import com.screenbridge.sender.network.SignalingClient
+import com.screenbridge.sender.pairing.QrScannerDialog
 import com.screenbridge.sender.projection.ProjectionService
 
 class MainActivity : ComponentActivity() {
@@ -63,6 +64,7 @@ class MainActivity : ComponentActivity() {
     private var signalingConnected by mutableStateOf(false)
     private var mirrorStatus by mutableStateOf(ProjectionService.currentStatus)
     private var clearCodeTick by mutableStateOf(0)
+    private var showQrScanner by mutableStateOf(false)
     private lateinit var signaling: SignalingClient
 
     private val statusListener: (ProjectionService.MirrorStatus) -> Unit = { updated ->
@@ -100,6 +102,13 @@ class MainActivity : ComponentActivity() {
         else requestProjection()
     }
 
+    private val cameraPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) showQrScanner = true
+        else statusMessage = "Camera permission denied; enter pairing code manually"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ProjectionService.addStatusListener(statusListener)
@@ -128,9 +137,20 @@ class MainActivity : ComponentActivity() {
                 statusMessage = statusMessage,
                 mirrorStatus = mirrorStatus,
                 clearCodeTick = clearCodeTick,
+                showQrScanner = showQrScanner,
                 onPair = ::beginPairing,
+                onOpenQrScanner = ::requestQrScan,
+                onDismissQrScanner = { showQrScanner = false },
                 onDisconnect = ::disconnectMirroring,
             )
+        }
+    }
+
+    private fun requestQrScan() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            showQrScanner = true
+        } else {
+            cameraPermission.launch(Manifest.permission.CAMERA)
         }
     }
 
@@ -213,7 +233,10 @@ private fun ScreenBridgeApp(
     statusMessage: String,
     mirrorStatus: ProjectionService.MirrorStatus,
     clearCodeTick: Int,
+    showQrScanner: Boolean,
     onPair: (String) -> Unit,
+    onOpenQrScanner: () -> Unit,
+    onDismissQrScanner: () -> Unit,
     onDisconnect: () -> Unit,
 ) {
     var code by remember { mutableStateOf("") }
@@ -435,6 +458,20 @@ private fun ScreenBridgeApp(
                             ) {
                                 Text("Connect & Mirror", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             }
+                            OutlinedButton(
+                                onClick = onOpenQrScanner,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp),
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, Color(0xFF2E2E36)),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = Color(0xFF18181D),
+                                    contentColor = Color(0xFFF5F5F7),
+                                ),
+                            ) {
+                                Text("Scan QR Code", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            }
                             Text(
                                 text = statusMessage,
                                 fontSize = 12.sp,
@@ -442,6 +479,17 @@ private fun ScreenBridgeApp(
                             )
                         }
                     }
+                }
+
+                if (showQrScanner && !mirrorStatus.active) {
+                    QrScannerDialog(
+                        onCodeScanned = { scannedCode ->
+                            code = scannedCode
+                            onDismissQrScanner()
+                            onPair(scannedCode)
+                        },
+                        onDismiss = onDismissQrScanner,
+                    )
                 }
 
                 Spacer(modifier = Modifier.weight(1f))

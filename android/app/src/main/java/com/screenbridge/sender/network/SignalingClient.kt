@@ -14,7 +14,7 @@ class SignalingClient(
         reconnectionDelay = 1000
         reconnectionDelayMax = 5000
     }
-    val socket: Socket = IO.socket(System.getenv("SCREENBRIDGE_SIGNALING_URL") ?: "https://flavor-paso-photographers-doe.trycloudflare.com", options)
+    val socket: Socket = IO.socket(System.getenv("SCREENBRIDGE_SIGNALING_URL") ?: "http://localhost:3002", options)
     var sessionId: String? = null
         private set
     var senderToken: String? = null
