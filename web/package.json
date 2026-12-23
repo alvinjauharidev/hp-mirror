@@ -9,9 +9,11 @@
     "typecheck": "tsc -b --pretty"
   },
   "dependencies": {
+    "@screenbridge/shared": "file:../shared",
     "@vitejs/plugin-react": "latest",
     "react": "latest",
     "react-dom": "latest",
+    "socket.io-client": "^4.8.4",
     "vite": "latest"
   },
   "devDependencies": {

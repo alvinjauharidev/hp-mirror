@@ -20,6 +20,22 @@ h1 span { color: #526df4; }
 .panel-heading .eyebrow { margin-bottom: 5px; }
 h2 { margin: 0; font-size: 18px; letter-spacing: -.5px; }
 .badge { padding: 5px 9px; color: #74809a; background: #f3f5f9; border-radius: 20px; font-size: 10px; font-weight: 600; }
+.status-dot.online { background: #53b88b; }
+.pairing-card { display: flex; min-height: 190px; align-items: center; justify-content: center; flex-direction: column; gap: 9px; padding: 24px; background: linear-gradient(145deg, #f8faff, #f1f4ff); border: 1px solid #e2e8ff; border-radius: 10px; }
+.pairing-label { color: #7786a3; font-size: 10px; font-weight: 700; letter-spacing: 1.7px; }
+.pairing-code { color: #526df4; font: 800 clamp(38px, 8vw, 54px) Manrope, sans-serif; letter-spacing: 8px; }
+.session-meta { color: #8590a4; font-size: 11px; text-align: center; }
+.request { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 15px; padding: 14px; background: #f7f8fc; border: 1px solid #e8ebf2; border-radius: 8px; }
+.request > div:first-child { display: grid; gap: 4px; }
+.request strong { font-size: 12px; }
+.request span { color: #8590a4; font-size: 10px; }
+.request-actions { display: flex; gap: 8px; }
+.primary, .secondary { min-height: 34px; padding: 0 12px; border-radius: 6px; font: 600 11px 'DM Sans', sans-serif; cursor: pointer; }
+.primary { color: white; background: #526df4; border: 1px solid #526df4; }
+.secondary { color: #536079; background: white; border: 1px solid #dce2ee; }
+.error { margin: 12px 0 0; padding: 10px 12px; color: #a13f4a; background: #fff2f3; border-radius: 6px; font-size: 11px; }
+.secondary-button { color: #536079; background: #fff; border: 1px solid #dce2ee; opacity: 1; cursor: pointer; }
+.start-button:disabled { opacity: .6; cursor: wait; }
 .preview { min-height: 221px; display: flex; align-items: center; justify-content: center; flex-direction: column; padding: 26px; text-align: center; background: linear-gradient(145deg, #f8faff, #f4f6fb); border: 1px dashed #dce2ee; border-radius: 10px; }
 .preview-icon { width: 48px; height: 48px; display: grid; place-items: center; margin-bottom: 11px; color: #8090b1; background: #e9eefb; border-radius: 13px; }
 .preview-icon svg { width: 30px; height: 30px; }
@@ -39,3 +55,4 @@ h2 { margin: 0; font-size: 18px; letter-spacing: -.5px; }
 footer { padding: 28px 0 25px; color: #9aa3b2; text-align: center; font-size: 10px; }
 footer span { padding: 0 5px; }
 @media (max-width: 560px) { .shell { padding: 0 18px; } .topbar { height: 64px; } .environment { font-size: 10px; } .intro { padding-top: 45px; } .panel { padding: 18px; } .preview { min-height: 205px; } .privacy-note { line-height: 1.5; } }
+@media (max-width: 460px) { .request { align-items: stretch; flex-direction: column; } .request-actions { justify-content: flex-end; } .pairing-code { letter-spacing: 5px; } }
