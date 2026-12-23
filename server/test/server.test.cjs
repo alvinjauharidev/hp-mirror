@@ -101,6 +101,25 @@ test("second sender is rejected and invalid payloads are rejected", async () => 
   first.receiver.emit("pairing:approve", null); assert.equal((await once(first.receiver, "session:error")).code, "invalid_payload");
 });
 
+test("receiver rejection keeps the temporary session available for retry", async () => {
+  const { baseUrl } = await startServer();
+  const first = await sessionPair(baseUrl);
+  first.receiver.emit("pairing:approve", {
+    sessionId: first.created.sessionId,
+    senderId: first.request.senderId,
+    approved: false,
+    authorizationToken: first.created.authorizationToken,
+  });
+  assert.deepEqual(await once(first.sender, "pairing:rejected"), {
+    sessionId: first.created.sessionId,
+    reason: "receiver_rejected",
+  });
+  const retry = await connect(baseUrl);
+  retry.emit("pairing:join", { pairingCode: first.created.pairingCode });
+  const request = await once(first.receiver, "pairing:requested");
+  assert.equal(request.sessionId, first.created.sessionId);
+});
+
 test("invalid joins are rate limited", async () => {
   const { baseUrl } = await startServer(); const client = await connect(baseUrl);
   for (let i = 0; i < 5; i++) { client.emit("pairing:join", { pairingCode: "000000" }); assert.ok(["not_found", "rate_limited"].includes((await once(client, "session:error")).code)); }
@@ -130,11 +149,16 @@ test("M2 signaling accepts sender offer, receiver answer, and trickled ICE both 
   pair.sender.emit("signaling:offer", { ...auth, description: { type: "offer", sdp: "v=0\r\n" } });
   assert.deepEqual(await offerRelay, { sessionId: pair.created.sessionId, description: { type: "offer", sdp: "v=0\r\n" } });
   const candidate = { candidate: "candidate:1 1 UDP 2122260223 192.0.2.1 54400 typ host", sdpMid: "0", sdpMLineIndex: 0, usernameFragment: "ufrag1" };
-  const senderIce = once(pair.receiver, "signaling:ice"); pair.sender.emit("signaling:ice", { ...auth, candidate }); assert.deepEqual(await senderIce, { sessionId: pair.created.sessionId, candidate });
+  pair.sender.emit("signaling:ice", { ...auth, candidate });
+  const senderIce = once(pair.receiver, "signaling:ice");
   const answerRelay = once(pair.sender, "signaling:answer"); pair.receiver.emit("signaling:answer", { ...receiverAuth, description: { type: "answer", sdp: "v=0\r\n" } });
   assert.deepEqual(await answerRelay, { sessionId: pair.created.sessionId, description: { type: "answer", sdp: "v=0\r\n" } });
-  const receiverIce = once(pair.sender, "signaling:ice"); pair.receiver.emit("signaling:ice", { ...receiverAuth, candidate: { candidate: "", sdpMid: null, sdpMLineIndex: null, usernameFragment: null } });
-  assert.deepEqual(await receiverIce, { sessionId: pair.created.sessionId, candidate: { candidate: "", sdpMid: null, sdpMLineIndex: null, usernameFragment: null } });
+  assert.deepEqual(await senderIce, { sessionId: pair.created.sessionId, candidate });
+  // Empty end-of-candidates markers are intentionally consumed by the
+  // signaling server and never passed to the native peer.
+  let relayedEmpty = false; pair.sender.once("signaling:ice", () => { relayedEmpty = true; });
+  pair.receiver.emit("signaling:ice", { ...receiverAuth, candidate: { candidate: "", sdpMid: null, sdpMLineIndex: null, usernameFragment: null } });
+  await new Promise((resolve) => setTimeout(resolve, 25)); assert.equal(relayedEmpty, false);
 });
 
 test("M2 signaling rejects wrong roles, ordering, repeated answer, and malformed ICE", async () => {
@@ -150,4 +174,26 @@ test("M2 signaling rejects wrong roles, ordering, repeated answer, and malformed
   pair.sender.emit("signaling:offer", { ...auth, description: { type: "offer", sdp: "v=0" } }); assert.equal((await once(pair.sender, "session:error")).code, "invalid_state");
   pair.receiver.emit("signaling:answer", { ...receiverAuth, description: { type: "answer", sdp: "v=0" } }); await once(pair.sender, "signaling:answer");
   pair.receiver.emit("signaling:answer", { ...receiverAuth, description: { type: "answer", sdp: "v=0" } }); assert.equal((await once(pair.receiver, "session:error")).code, "invalid_state");
+});
+
+test("session:resume recovers after receiver socket reload within grace period", async () => {
+  const { baseUrl } = await startServer();
+  const pair = await sessionPair(baseUrl);
+  pair.receiver.emit("pairing:approve", { sessionId: pair.created.sessionId, senderId: pair.request.senderId, approved: true, authorizationToken: pair.created.authorizationToken });
+  const approved = await once(pair.sender, "pairing:approved");
+  pair.sender.emit("signaling:offer", { sessionId: pair.created.sessionId, authorizationToken: approved.authorizationToken, description: { type: "offer", sdp: "v=0\r\n" } });
+  await once(pair.receiver, "signaling:offer");
+
+  pair.receiver.close();
+  const reloadedReceiver = await connect(baseUrl);
+  const peerResumedPromise = once(pair.sender, "session:peer_resumed");
+  reloadedReceiver.emit("session:resume", { sessionId: pair.created.sessionId, authorizationToken: pair.created.authorizationToken });
+  const resumed = await once(reloadedReceiver, "session:resumed");
+  assert.equal(resumed.approved, true);
+  assert.equal(resumed.role, "receiver");
+  assert.deepEqual(await peerResumedPromise, { sessionId: pair.created.sessionId, role: "receiver" });
+
+  const newOffer = once(reloadedReceiver, "signaling:offer");
+  pair.sender.emit("signaling:offer", { sessionId: pair.created.sessionId, authorizationToken: approved.authorizationToken, description: { type: "offer", sdp: "v=0\r\ns=renegotiated\r\n" } });
+  assert.deepEqual(await newOffer, { sessionId: pair.created.sessionId, description: { type: "offer", sdp: "v=0\r\ns=renegotiated\r\n" } });
 });

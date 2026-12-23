@@ -32,6 +32,8 @@ android {
 }
 
 dependencies {
+    implementation("io.github.webrtc-sdk:android:137.7151.05")
+    implementation("io.socket:socket.io-client:2.1.1")
     implementation(platform("androidx.compose:compose-bom:2024.06.00"))
     implementation("androidx.activity:activity-compose:1.9.0")
     implementation("androidx.core:core-ktx:1.13.1")

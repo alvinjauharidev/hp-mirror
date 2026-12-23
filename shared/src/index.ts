@@ -7,6 +7,7 @@ export const signalingEventNames = [
   "session:create",
   "session:created",
   "pairing:join",
+  "pairing:joined",
   "pairing:requested",
   "pairing:approve",
   "pairing:approved",
@@ -54,6 +55,10 @@ export interface PairingJoinRequest {
 export interface PairingRequest {
   sessionId: string;
   senderId: string;
+}
+
+export interface PairingJoined {
+  sessionId: string;
 }
 
 export interface PairingApproval {
@@ -122,6 +127,7 @@ export interface SessionDescriptionPayload {
 }
 
 export interface IceCandidatePayload {
+  /** Empty string is a local end-of-candidates marker and is not relayed. */
   candidate: string;
   sdpMid?: string | null;
   sdpMLineIndex?: number | null;
@@ -132,6 +138,7 @@ export interface SignalingPayloads {
   "session:create": SessionCreateRequest;
   "session:created": SessionCreated;
   "pairing:join": PairingJoinRequest;
+  "pairing:joined": PairingJoined;
   "pairing:requested": PairingRequest;
   "pairing:approve": PairingApproval;
   "pairing:approved": PairingApproved;

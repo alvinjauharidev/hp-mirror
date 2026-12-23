@@ -1,9 +1,10 @@
 # ScreenBridge Android sender foundation
 
 This is the M0/M3 foundation scaffold for the Android sender. It targets Android
-14 (API 34) and provides a small pairing/status placeholder UI. It deliberately
-does **not** implement MediaProjection, a foreground capture service, WebRTC, or
-a mock video stream. Therefore this APK is not evidence of screen mirroring.
+14 (API 34), performs manual pairing through Socket.IO, and contains the real
+MediaProjection consent/foreground-service lifecycle. WebRTC peer creation,
+screen-track publication, SDP offer/answer, and trickled ICE are implemented,
+but a real Android 14/browser pair is still required for end-to-end acceptance.
 
 ## Toolchain decisions
 
@@ -16,10 +17,9 @@ a mock video stream. Therefore this APK is not evidence of screen mirroring.
 - `minSdk`: 26
 - Compose BOM: 2024.06.00
 
-The app declares only `android.permission.INTERNET`, which is the baseline
-permission needed for the future signaling connection. `FOREGROUND_SERVICE`,
-`FOREGROUND_SERVICE_MEDIA_PROJECTION`, and notification permission are not added
-until the MediaProjection service is implemented in its dedicated milestone.
+The app declares `INTERNET`, `FOREGROUND_SERVICE`,
+`FOREGROUND_SERVICE_MEDIA_PROJECTION`, and `POST_NOTIFICATIONS` for the capture
+service lifecycle.
 
 ## Build
 
