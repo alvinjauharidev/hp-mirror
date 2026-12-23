@@ -1,0 +1,28 @@
+# Dependencies and build output
+node_modules/
+**/node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Local environment
+.env
+.env.*
+!.env.example
+
+# Android/Gradle output
+.gradle/
+**/build/
+local.properties
+*.apk
+*.aab
+
+# IDE and OS files
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# OpenCode worktrees
+.worktrees/
