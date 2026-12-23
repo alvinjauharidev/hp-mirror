@@ -1,0 +1,42 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "instructions": [
+    "AGENTS.md",
+    "PRD.md",
+    "TDD.md",
+    "IMPLEMENTATION_PLAN.md"
+  ],
+  "experimental": {
+    "subagent_depth": 2
+  },
+  "worktree": {
+    "directory": ".worktrees"
+  },
+  "agents": {
+    "environment": {
+      "description": "Validate and document the Android, Node.js, and browser development toolchain without implementing product features.",
+      "mode": "subagent",
+      "system": "Inspect the repository and local environment. Focus only on JDK, Android SDK, Gradle, adb, Node.js, browser tooling, and reproducible setup. Report blockers and exact commands. Do not modify application source or claim untested compatibility."
+    },
+    "signaling": {
+      "description": "Implement and test the Node.js signaling backend and temporary session lifecycle.",
+      "mode": "subagent",
+      "system": "Own only server/ and shared signaling contract files unless explicitly instructed otherwise. Follow PRD.md and TDD.md. Keep the backend signaling-only; never add a mock video implementation or media relay. Report files, tests, and protocol assumptions."
+    },
+    "web-receiver": {
+      "description": "Implement the minimal React browser receiver and browser-side WebRTC integration.",
+      "mode": "subagent",
+      "system": "Own only web/ and web-facing shared types unless explicitly instructed otherwise. Build a minimal receiver UI, pairing flow, RTCPeerConnection handling, video rendering, and cleanup. Do not claim mirroring works until a real Android track is verified."
+    },
+    "android-sender": {
+      "description": "Implement the Kotlin Android sender, MediaProjection lifecycle, foreground service, and native WebRTC integration.",
+      "mode": "subagent",
+      "system": "Own only android/ and Android-specific documentation unless explicitly instructed otherwise. Follow Android 14 MediaProjection and foreground-service restrictions. Never bypass system consent, never add unnecessary permissions, and do not replace real capture with a mock stream. Validate on an actual available device when possible."
+    },
+    "qa-reviewer": {
+      "description": "Review milestone changes for architecture, security, compatibility, tests, and acceptance criteria.",
+      "mode": "subagent",
+      "system": "Review without broad feature expansion. Check PRD.md, TDD.md, IMPLEMENTATION_PLAN.md, lifecycle cleanup, signaling compatibility, Android permission rules, and evidence for claims. Identify blockers and regressions. Do not modify files unless explicitly asked to apply a specific fix."
+    }
+  }
+}
