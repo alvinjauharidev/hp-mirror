@@ -1,56 +1,72 @@
-# Android sender foundation — M0 toolchain audit
+# ScreenBridge Android sender foundation
 
-**Status:** blocked; no Android project scaffold was added because this environment
-cannot build one. This is an environment report, not evidence of an Android build.
+This is the M0/M3 foundation scaffold for the Android sender. It targets Android
+14 (API 34) and provides a small pairing/status placeholder UI. It deliberately
+does **not** implement MediaProjection, a foreground capture service, WebRTC, or
+a mock video stream. Therefore this APK is not evidence of screen mirroring.
 
-## Scope and decisions
+## Toolchain decisions
 
-- Target remains Android 14 / API 34 as specified by `PRD.md` and `TDD.md`.
-- No Kotlin app, Gradle files, wrapper, capture code, or WebRTC dependency is
-  added in this change. Without a JDK and Android SDK platform/build tools, a
-  scaffold could not be verified as buildable. Adding unvalidated build files
-  would give a false impression that the M0 Android acceptance criteria pass.
-- WebRTC artifact selection is deferred: there is no working Gradle/JDK/SDK
-  toolchain here with which to resolve and validate an Android artifact.
-- No Android permissions are declared at this stage.
+- Gradle wrapper: 8.7
+- Android Gradle Plugin: 8.5.2
+- Kotlin Android plugin: 1.9.24
+- Kotlin Compose plugin: 2.0.0
+- JDK: 17
+- `compileSdk` / `targetSdk`: 34
+- `minSdk`: 26
+- Compose BOM: 2024.06.00
 
-## Audit performed
+The app declares only `android.permission.INTERNET`, which is the baseline
+permission needed for the future signaling connection. `FOREGROUND_SERVICE`,
+`FOREGROUND_SERVICE_MEDIA_PROJECTION`, and notification permission are not added
+until the MediaProjection service is implemented in its dedicated milestone.
 
-From the repository root, the following checks were run:
+## Build
+
+From `android/`, with the provisioned local toolchain:
 
 ```sh
-command -v java javac gradle adb sdkmanager avdmanager
-java -version
-javac -version
-gradle --version
-adb version
-env | grep -E 'ANDROID|JAVA|GRADLE'
-find /usr/lib/android-sdk -maxdepth 3 -printf '%y %p\n'
+export JAVA_HOME=/home/alvinjauhari/.local/share/screenbridge/jdk
+export ANDROID_HOME=/home/alvinjauhari/.local/share/screenbridge/android-sdk
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+./gradlew --no-daemon clean assembleDebug
+```
+
+Validated APK:
+
+```text
+app/build/outputs/apk/debug/app-debug.apk
+SHA-256: see the command below (hash is build-output specific)
+```
+
+## WebRTC artifact probe
+
+The candidate `io.github.webrtc-sdk:android:125.6422.07` was resolved in a
+temporary Gradle probe using the same Gradle/JDK repositories and wrapper:
+
+```text
+RESOLVED: android-125.6422.07.aar 43744703 bytes
+BUILD SUCCESSFUL
+```
+
+It is intentionally **not** an app dependency yet. Resolution alone does not
+validate the capturer/encoder API needed by the planned MediaProjection pipeline;
+that compatibility work belongs with the capture implementation. No WebRTC
+classes or fake source are currently compiled into this application.
+
+## Validation and limitations
+
+Commands run:
+
+```sh
+./gradlew --no-daemon clean assembleDebug
+sha256sum app/build/outputs/apk/debug/app-debug.apk
 adb devices -l
 ```
 
-Observed results on this host:
-
-| Requirement | Result |
-| --- | --- |
-| JDK (`java`, `javac`) | Missing; both commands return `command not found`. |
-| Gradle / Gradle wrapper | `gradle` is missing and the repository has no `gradlew`. |
-| Android SDK | `ANDROID_HOME` and `ANDROID_SDK_ROOT` are unset. `/usr/lib/android-sdk` contains only `platform-tools`; there is no API 34 platform, build-tools, `sdkmanager`, or `avdmanager`. |
-| ADB | Present: Android Debug Bridge 1.0.41, version 34.0.4, installed at `/usr/lib/android-sdk/platform-tools/adb`. |
-| Device / emulator | None attached; `adb devices -l` lists an empty device list. |
-| WebRTC Android artifact | Not resolved or selected; toolchain blocker prevents a meaningful compatibility/build check. |
-
-## Unblocking and next validation
-
-Install a supported JDK, Android SDK command-line tools, Android API 34 platform
-and build-tools, then provide a Gradle wrapper for the selected Android Gradle
-Plugin/Kotlin versions. Record those versions and validate dependency resolution
-before checking in an app scaffold. A connected Android 14 device or API 34
-emulator is additionally needed for device smoke tests; it is not needed merely
-to compile an app.
-
-After the toolchain is available, the Android M0 gate is to run a clean Gradle
-build, verify that the selected WebRTC dependency resolves, and record exact
-commands and results. MediaProjection, foreground service, and WebRTC capture
-implementation remain later milestone work; this document does not claim any of
-those behaviors.
+The clean debug build passed with the provisioned JDK and API 34 SDK. No Android
+device or emulator was attached (`adb devices -l` was empty), so installation,
+runtime UI smoke testing, permission-dialog testing, orientation testing, and
+MediaProjection testing were not possible. The next implementation must add the
+real consent flow, API 34 foreground-service lifecycle, projection cleanup, and
+WebRTC video source; none of those are claimed here.
