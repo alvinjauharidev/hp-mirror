@@ -104,7 +104,12 @@ export default function App() {
 
   function respondToPairing(approved: boolean) {
     if (!session || !pairingRequest) return;
-    const payload: PairingApproval = { sessionId: session.sessionId, senderId: pairingRequest.senderId, approved };
+    const payload: PairingApproval = {
+      sessionId: session.sessionId,
+      senderId: pairingRequest.senderId,
+      approved,
+      authorizationToken: session.authorizationToken,
+    };
     socket.emit('pairing:approve', payload);
     setPairingRequest(null);
     if (!approved) setStatus('waiting');

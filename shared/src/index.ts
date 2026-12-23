@@ -7,7 +7,7 @@ export const signalingEventNames = [
   "session:create",
   "session:created",
   "pairing:join",
-  "pairing:request",
+  "pairing:requested",
   "pairing:approve",
   "pairing:approved",
   "pairing:rejected",
@@ -132,7 +132,7 @@ export interface SignalingPayloads {
   "session:create": SessionCreateRequest;
   "session:created": SessionCreated;
   "pairing:join": PairingJoinRequest;
-  "pairing:request": PairingRequest;
+  "pairing:requested": PairingRequest;
   "pairing:approve": PairingApproval;
   "pairing:approved": PairingApproved;
   "pairing:rejected": PairingRejected;
