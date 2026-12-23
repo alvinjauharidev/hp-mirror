@@ -127,14 +127,14 @@ export default function App() {
       setPeerState(pc.connectionState); setSignalState('Negotiating');
     };
     const flushIce = async () => { if (!pc?.remoteDescription) return; for (const c of pendingIce.splice(0)) await pc.addIceCandidate(c); };
-    const onOffer = async (p: { sessionId: string; authorizationToken: string; description: RTCSessionDescriptionInit }) => {
+    const onOffer = async (p: { sessionId: string; description: RTCSessionDescriptionInit }) => {
       const current = sessionRef.current;
-      if (!current || !approvedRef.current || p.sessionId !== current.sessionId || p.authorizationToken !== senderAuthorizationTokenRef.current || p.description?.type !== 'offer') return;
+      if (!current || !approvedRef.current || p.sessionId !== current.sessionId || p.description?.type !== 'offer') return;
       try { startPeer(); if (!pc) return; await pc.setRemoteDescription(p.description); await flushIce(); const answer = await pc.createAnswer(); await pc.setLocalDescription(answer); socket.emit('signaling:answer', { sessionId: activeSessionId, authorizationToken: current.authorizationToken, description: { type: 'answer', sdp: answer.sdp } }); setSignalState('Answer sent'); }
       catch (e) { setError(`WebRTC negotiation failed: ${String(e)}`); setSignalState('Failed'); disposePeer(); }
     };
-    const onIce = async (p: { sessionId: string; authorizationToken: string; candidate: RTCIceCandidateInit }) => {
-      if (!sessionRef.current || !approvedRef.current || p.sessionId !== sessionRef.current.sessionId || p.authorizationToken !== senderAuthorizationTokenRef.current) return;
+    const onIce = async (p: { sessionId: string; candidate: RTCIceCandidateInit }) => {
+      if (!sessionRef.current || !approvedRef.current || p.sessionId !== sessionRef.current.sessionId) return;
       try { if (!pc || !pc.remoteDescription) pendingIce.push(p.candidate); else await pc.addIceCandidate(p.candidate); } catch (e) { setError(`Could not apply ICE candidate: ${String(e)}`); }
     };
 

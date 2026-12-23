@@ -80,7 +80,7 @@ test("valid create, join, receiver approval and authorized relay", async () => {
   receiver.emit("pairing:approve", { sessionId: created.sessionId, senderId: request.senderId, approved: true, authorizationToken: created.authorizationToken });
   const approved = await once(sender, "pairing:approved"); assert.match(approved.authorizationToken, /^[A-Za-z0-9_-]{40,}$/);
   const relay = once(receiver, "signaling:offer"); sender.emit("signaling:offer", { sessionId: created.sessionId, authorizationToken: approved.authorizationToken, description: { type: "offer", sdp: "v=0" } });
-  assert.deepEqual(await relay, { sessionId: created.sessionId, authorizationToken: approved.authorizationToken, description: { type: "offer", sdp: "v=0" } });
+  assert.deepEqual(await relay, { sessionId: created.sessionId, description: { type: "offer", sdp: "v=0" } });
 });
 
 test("unauthorized approval, pre-approval, and cross-session signaling are rejected", async () => {
@@ -112,6 +112,8 @@ test("disconnect cleanup revokes tokens and expiry emits expiration", async () =
   pair.receiver.emit("pairing:approve", { sessionId: pair.created.sessionId, senderId: pair.request.senderId, approved: true, authorizationToken: pair.created.authorizationToken }); const approved = await once(pair.sender, "pairing:approved");
   pair.sender.emit("session:disconnect", { sessionId: pair.created.sessionId, authorizationToken: approved.authorizationToken }); await once(pair.receiver, "session:disconnected");
   assert.equal(server.sessions.get(pair.created.sessionId), undefined);
+  pair.sender.emit("signaling:offer", { sessionId: pair.created.sessionId, authorizationToken: approved.authorizationToken, description: { type: "offer", sdp: "v=0\r\n" } });
+  assert.equal((await once(pair.sender, "session:error")).code, "unauthorized");
   const short = createSignalingServer({ corsOrigin: "*", serviceName: "test", version: "test", sessionTtlMs: 20 }); activeServers.add(short);
   await new Promise((resolve, reject) => short.httpServer.listen(0, "127.0.0.1", (error) => error ? reject(error) : resolve()));
   const receiver = await connect(`http://127.0.0.1:${short.httpServer.address().port}`); receiver.emit("session:create"); const created = await once(receiver, "session:created");
@@ -125,12 +127,14 @@ test("M2 signaling accepts sender offer, receiver answer, and trickled ICE both 
   const auth = { sessionId: pair.created.sessionId, authorizationToken: approved.authorizationToken };
   const receiverAuth = { sessionId: pair.created.sessionId, authorizationToken: pair.created.authorizationToken };
   const offerRelay = once(pair.receiver, "signaling:offer");
-  pair.sender.emit("signaling:offer", { ...auth, description: { type: "offer", sdp: "v=0\r\n" } }); await offerRelay;
+  pair.sender.emit("signaling:offer", { ...auth, description: { type: "offer", sdp: "v=0\r\n" } });
+  assert.deepEqual(await offerRelay, { sessionId: pair.created.sessionId, description: { type: "offer", sdp: "v=0\r\n" } });
   const candidate = { candidate: "candidate:1 1 UDP 2122260223 192.0.2.1 54400 typ host", sdpMid: "0", sdpMLineIndex: 0, usernameFragment: "ufrag1" };
-  const senderIce = once(pair.receiver, "signaling:ice"); pair.sender.emit("signaling:ice", { ...auth, candidate }); assert.deepEqual((await senderIce).candidate, candidate);
-  const answerRelay = once(pair.sender, "signaling:answer"); pair.receiver.emit("signaling:answer", { ...receiverAuth, description: { type: "answer", sdp: "v=0\r\n" } }); await answerRelay;
+  const senderIce = once(pair.receiver, "signaling:ice"); pair.sender.emit("signaling:ice", { ...auth, candidate }); assert.deepEqual(await senderIce, { sessionId: pair.created.sessionId, candidate });
+  const answerRelay = once(pair.sender, "signaling:answer"); pair.receiver.emit("signaling:answer", { ...receiverAuth, description: { type: "answer", sdp: "v=0\r\n" } });
+  assert.deepEqual(await answerRelay, { sessionId: pair.created.sessionId, description: { type: "answer", sdp: "v=0\r\n" } });
   const receiverIce = once(pair.sender, "signaling:ice"); pair.receiver.emit("signaling:ice", { ...receiverAuth, candidate: { candidate: "", sdpMid: null, sdpMLineIndex: null, usernameFragment: null } });
-  assert.deepEqual((await receiverIce).candidate, { candidate: "", sdpMid: null, sdpMLineIndex: null, usernameFragment: null });
+  assert.deepEqual(await receiverIce, { sessionId: pair.created.sessionId, candidate: { candidate: "", sdpMid: null, sdpMLineIndex: null, usernameFragment: null } });
 });
 
 test("M2 signaling rejects wrong roles, ordering, repeated answer, and malformed ICE", async () => {

@@ -133,6 +133,16 @@ Transisi harus divalidasi di server. Event dari socket yang bukan anggota sessio
 
 ## 6. Signaling event baseline
 
+### WebRTC negotiation direction
+
+After pairing approval, the Android sender is the offerer because it owns the
+future video source. The browser receiver waits for the Android offer, applies
+it as the remote description, creates the answer, and returns that answer. Both
+participants trickle ICE candidates after negotiation begins. The server binds
+each signaling event to the authenticated socket, session, role, and
+participant-scoped authorization token; client-provided identity fields are not
+authoritative.
+
 Receiver ke server:
 
 - `session:create`
@@ -163,6 +173,13 @@ Server ke client:
 - `session:expired`
 - `session:disconnected`
 - `connection:failed`
+
+The signaling server must enforce the offer/answer role and sequence: only the
+approved sender may send an offer, only the receiver may answer an active offer,
+and ICE is relayed only after an offer begins. SDP and ICE size limits must be
+consistent with the Socket.IO transport limit. The WebRTC `CONNECTED` state is
+observed by each peer; it is not authoritative server state unless an explicit
+state event is added.
 
 Schema payload, error code, nonce/token, dan aturan idempotensi harus didefinisikan sebagai shared contract pada M0.
 

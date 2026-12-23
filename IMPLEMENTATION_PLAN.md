@@ -97,11 +97,13 @@ M2 tidak boleh menggunakan mock sebagai klaim mirroring. Jika test source diperl
 
 ### Acceptance criteria
 
-- SDP offer/answer dapat dipertukarkan.
-- ICE candidate dapat dipertukarkan.
+- Android sender (offerer) mengirim SDP offer dan browser receiver (answerer) mengembalikan SDP answer.
+- ICE candidate dapat dipertukarkan dua arah setelah offer dimulai.
 - Connection state ditampilkan dengan benar.
 - Peer connection dapat ditutup tanpa resource leak yang diketahui.
 - Direct LAN connectivity berhasil pada environment uji.
+- Wrong-role, unauthorized, cross-session, out-of-order, dan malformed signaling ditolak.
+- Jika test-only media source dipakai, hasilnya dilabeli plumbing test dan bukan bukti screen mirroring.
 
 ## M3 — Android MediaProjection Capture
 

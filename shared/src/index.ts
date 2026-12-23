@@ -152,6 +152,13 @@ export interface SignalingPayloads {
   "session:error": SessionErrorEvent;
 }
 
+/** Server-to-peer signaling payloads omit participant authorization secrets. */
+export interface SignalingRelayPayloads {
+  "signaling:offer": { sessionId: string; description: SessionDescriptionPayload & { type: "offer" } };
+  "signaling:answer": { sessionId: string; description: SessionDescriptionPayload & { type: "answer" } };
+  "signaling:ice": { sessionId: string; candidate: IceCandidatePayload };
+}
+
 export type SignalingMessage = {
   [EventName in SignalingEventName]: {
     event: EventName;

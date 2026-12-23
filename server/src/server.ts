@@ -96,7 +96,14 @@ export function createSignalingServer(config: ServerConfig): SignalingServer {
     if (event === "signaling:offer") { auth.s.offerStarted = true; auth.s.state = "NEGOTIATING"; }
     if (event === "signaling:answer") auth.s.answerSent = true;
     const target = auth.role === "receiver" ? auth.s.senderSocketId : auth.s.receiverSocketId;
-    if (target) socketServer.to(target).emit(event, payload);
+    if (target) {
+      // Authorization tokens are participant-scoped secrets. Validate the
+      // sender token above, but never disclose it to the remote participant.
+      const relayed = event === "signaling:ice"
+        ? { sessionId: auth.s.id, candidate }
+        : { sessionId: auth.s.id, description };
+      socketServer.to(target).emit(event, relayed);
+    }
   };
   socketServer.on("connection", (socket) => {
     socket.on("session:create", (payload: unknown) => { if (payload !== undefined && payload !== null) return error(socket, "invalid_payload", "Create payload must be empty"); const { session, code } = sessions.create(); session.receiverSocketId = socket.id; socket.emit("session:created", { sessionId: session.id, pairingCode: code, state: session.state, expiresAt: new Date(session.expiresAt).toISOString(), authorizationToken: session.receiverToken }); });
